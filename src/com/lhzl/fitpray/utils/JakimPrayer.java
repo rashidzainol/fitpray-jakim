@@ -103,6 +103,12 @@ public final class JakimPrayer {
         if (host == null) {
             return false;
         }
+        // Official JAKIM times are only used when the user selects the
+        // "JAKIM e-Solat" calculation method. Other methods (MWL, ISNA,
+        // Karachi, Indonesia, Singapore, Custom, ...) keep their own times.
+        if (!com.lhzl.fitpray.function.prayer.PrayerAlgorithmExtras.isJakimSelected(host)) {
+            return false;
+        }
         try {
             if (context == null) {
                 context = (Context) getField(host, "mActivity");

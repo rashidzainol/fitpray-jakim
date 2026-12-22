@@ -129,24 +129,48 @@ uint16 minutes[6]        × dayCount
 
 ```text
 PrayFragment.prayTime()
-   └─ (selepas bendera shock, sebelum offset) JakimPrayer.applyFromHost(context, prayLists, this)
-        ├─ baca lat/lon melalui reflection (selectLat/selectLon, locationLat/locationLon, location, mActivity)
-        ├─ findZone() → kod zon JAKIM (atau null jika luar Malaysia)
-        ├─ getTimes():
-        │    ├─ tahun 2026/2027 → readBundled() (aset JKT1)
-        │    ├─ tahun lain → readCache() (JKC1)
-        │    └─ tiada cache → requestFetch() (async HTTPS e-Solat; simpan JKC1; refreshHost via updatePray)
-        ├─ tulis waktu ke PrayTimeBean mengikut id (0..7)
-        └─ pulangkan true/false
-   └─ gelung offset pengguna (tidak diubah)
-   └─ bina worshipBeans seperti asal
+   ├─ pilihan algoritma (prayerSetBean):
+   │    ├─ JAKIM e-Solat / Indonesia (Kemenag) / Singapore (MUIS) → paramsChoose() = Custom (7)
+   │    ├─ setFajrAngle / setIshaAngle daripada AlgorithmBean (20° / 18°)
+   │    └─ kaedah sedia ada (Karachi … Jafari) kekal seperti asal
+   ├─ bina array tune [Fajr, Syuruq, Dhuhr, Asr, Sunset, Maghrib, Isha] + offset Dhuhr pengguna
+   ├─ PrayerAlgorithmExtras.applyMethodOffsets(host, tune):
+   │    ├─ Indonesia (Kemenag) → +2 Fajr/Dhuhr/Asr/Sunset/Maghrib/Isha, −2 Sunrise
+   │    ├─ Singapore (MUIS) → +1 Dhuhr
+   │    └─ kaedah lain → tiada perubahan
+   ├─ PrayTime.getPrayerTimes() (tuneTimes() menggunakan offset di atas)
+   ├─ bina prayLists + salin bendera shock seperti asal
+   ├─ JakimPrayer.applyFromHost(context, prayLists, this)
+   │    ├─ gate: PrayerAlgorithmExtras.isJakimSelected(host) — hanya "JAKIM e-Solat"
+   │    ├─ baca lat/lon melalui reflection (selectLat/selectLon, locationLat/locationLon, location, mActivity)
+   │    ├─ findZone() → kod zon JAKIM (atau null jika luar Malaysia)
+   │    ├─ getTimes():
+   │    │    ├─ tahun 2026/2027 → readBundled() (aset JKT1)
+   │    │    ├─ tahun lain → readCache() (JKC1)
+   │    │    └─ tiada cache → requestFetch() (async HTTPS e-Solat; simpan JKC1; refreshHost via updatePray)
+   │    ├─ tulis waktu ke PrayTimeBean mengikut id (0..7), bendera shock dikekalkan
+   │    └─ pulangkan true/false
+   └─ gelung offset pengguna (prayer_offset_time) seperti asal
 ```
 
 - Kegagalan rangkaian dicuba semula selepas 10 minit (`RETRY_DELAY_MS`), dan hanya satu muat turun bagi setiap zon+tahun pada satu masa (`FETCHING`).
-- Jika `applyFromHost()` mengembalikan `false`, senarai asal FITPRAY tidak diubah.
+- Jika `applyFromHost()` mengembalikan `false` (termasuk bila algoritma bukan JAKIM), senarai asal FITPRAY tidak diubah.
+
+### 3.1 Parameter kaedah tambahan
+
+Nama algoritma dalam `PrayerAlgorithmExtras` mesti sepadan dengan string `algorithm_jakim`, `algorithm_indonesia` dan `algorithm_singapore` dalam `res/values/strings.xml`.
+
+| Pilihan | Fajr | Isha | Offset kaedah | Rujukan |
+|---|---|---|---|---|
+| JAKIM e-Solat | — (data rasmi) | — (data rasmi) | Data rasmi JAKIM menggantikan pengiraan; fallback lalai 20° / 18° | Portal e-Solat JAKIM |
+| Indonesia (Kemenag) | 20° | 18° | Ihtiyat +2 min (Subuh, Zohor, Asar, Maghrib, Isyak), −2 min (Syuruq) | Kriteria hisab Kemenag; ihtiyat ±2 minit |
+| Singapore (MUIS) | 20° | 18° | Dhuhr +1 min | `adhan-java` `CalculationMethod.SINGAPORE` |
+
+- Offset kaedah ditambah pada array `tune` PrayTime, iaitu **di atas** offset Dhuhr pengguna (`SpUtils "dhuhr"`). Offset `prayer_offset_time` pengguna kemudian dikenakan selepas waktu dikira.
+- Untuk JAKIM, data rasmi menggantikan waktu selepas pengiraan; offset Dhuhr pengguna dan `prayer_offset_time` masih dikenakan selepas penggantian.
 
 ## 4. Kebolehulangan
 
 - `scripts/build_assets.py` deterministik: output GeoJSON/JSON yang sama menghasilkan aset dengan SHA-256 yang sama (disemak dalam CI).
-- Kompilasi `JakimPrayer.java` dengan `javac -source 8 -target 8` (bootclasspath `android.jar` API 36) + `d8 --release --min-api 23` menghasilkan `classes.dex` dengan SHA-256 `b1981a23cebca29d0258ec6e39379a71fc3739a5779c7358256cdac4b9f67326` (19,964 bait).
+- Kompilasi `JakimPrayer.java`, `PrayerAlgorithmExtras.java` dan `Compass.java` dengan `javac -source 8 -target 8` (bootclasspath `android.jar` API 36) + `d8 --release --min-api 23` menghasilkan `classes.dex` dengan SHA-256 `4f5f98c0cc1cc2c02876494a3b34eee3d3eda7ede94ef9a5eb15761514d03168` (27,540 bait).
 - APK akhir **tidak** mempunyai hash yang sama antara binaan kerana tandatangan dan metadata ZIP; kerana itu `scripts/verify_apk.py` mengesahkan kandungan (aset, dex, resources, metadata) dan bukan keseluruhan hash APK.

@@ -3,6 +3,8 @@ package com.lhzl.fitpray.utils;
 import android.content.Context;
 import android.location.Location;
 
+import com.lhzl.fitpray.function.prayer.PrayerAlgorithmExtras;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -33,6 +35,23 @@ public class TestJakim {
         public void setTime(String time) { this.time = time; }
     }
 
+    public static class AlgoBean {
+        private String name;
+        AlgoBean(String name) { this.name = name; }
+        public String getName() { return name; }
+    }
+
+    public static class SetBean {
+        private String algorithmName;
+        private AlgoBean algorithmBean;
+        SetBean(String algorithmName, String beanName) {
+            this.algorithmName = algorithmName;
+            this.algorithmBean = beanName == null ? null : new AlgoBean(beanName);
+        }
+        public String getAlgorithmName() { return algorithmName; }
+        public AlgoBean getAlgorithmBean() { return algorithmBean; }
+    }
+
     public static class Host {
         private Context mActivity;
         private double selectLat;
@@ -40,8 +59,22 @@ public class TestJakim {
         private double locationLat;
         private double locationLon;
         private Location location;
+        private Object prayerSetBean;
         Host(Context c, double slat, double slon, double llat, double llon, Location l) {
             mActivity = c; selectLat = slat; selectLon = slon; locationLat = llat; locationLon = llon; location = l;
+            prayerSetBean = new SetBean(PrayerAlgorithmExtras.NAME_JAKIM, null);
+        }
+        Host withAlgorithm(String name) {
+            prayerSetBean = new SetBean(name, null);
+            return this;
+        }
+        Host withBeanOnly(String name) {
+            prayerSetBean = new SetBean("", name);
+            return this;
+        }
+        Host withNoPrayerSet() {
+            prayerSetBean = null;
+            return this;
         }
     }
 
@@ -217,6 +250,78 @@ public class TestJakim {
             check(b.getTime().equals("keep"), "unknown id should not change");
             System.out.println("WLY01_2026_12_22 " + list.get(0).getTime() + " " + list.get(1).getTime() + " " + list.get(2).getTime() + " " + list.get(3).getTime() + " " + list.get(4).getTime() + " " + list.get(5).getTime() + " " + list.get(6).getTime() + " " + list.get(7).getTime());
         }
+        // Calculation method gate: official JAKIM times are only applied when
+        // "JAKIM e-Solat" is the selected algorithm. Other methods must keep
+        // their own calculated times untouched.
+        if (todayYear == 2026 || todayYear == 2027) {
+            String[] nonJakim = {
+                "Muslim World League", "ISNA", "Karachi", "Umm Al-Qura",
+                "Egyptian", "Tehran", "Jafari", "Custom",
+                PrayerAlgorithmExtras.NAME_INDONESIA, PrayerAlgorithmExtras.NAME_SINGAPORE
+            };
+            Host gateHost = new Host(ctx, 3.1412, 101.68653, 0, 0, null);
+            for (String name : nonJakim) {
+                gateHost.withAlgorithm(name);
+                List<Bean> list = newList();
+                check(!JakimPrayer.applyFromHost(ctx, list, gateHost), "gate should skip " + name);
+                check(list.get(0).getTime().equals("00:00"), "gate modified list for " + name);
+            }
+            gateHost.withBeanOnly(PrayerAlgorithmExtras.NAME_JAKIM);
+            List<Bean> beanOnlyList = newList();
+            check(JakimPrayer.applyFromHost(ctx, beanOnlyList, gateHost), "gate bean fallback");
+            verify(beanOnlyList, expected[todayYear - 2026][zi("WLY01")][todayDoy], "gate bean fallback today");
+            gateHost.withNoPrayerSet();
+            List<Bean> noSetList = newList();
+            check(!JakimPrayer.applyFromHost(ctx, noSetList, gateHost), "gate null prayerSetBean");
+            check(noSetList.get(0).getTime().equals("00:00"), "gate null set modified list");
+            System.out.println("ALGORITHM_GATE_OK");
+        }
+
+        // Method-specific offsets added on top of user offsets.
+        {
+            check("JAKIM e-Solat".equals(PrayerAlgorithmExtras.NAME_JAKIM), "JAKIM name constant");
+            check("Indonesia (Kemenag)".equals(PrayerAlgorithmExtras.NAME_INDONESIA), "Indonesia name constant");
+            check("Singapore (MUIS)".equals(PrayerAlgorithmExtras.NAME_SINGAPORE), "Singapore name constant");
+
+            Host offsetHost = new Host(ctx, 3.1412, 101.68653, 0, 0, null);
+            String[] unchanged = {
+                PrayerAlgorithmExtras.NAME_JAKIM, "Muslim World League", "ISNA", "Karachi",
+                "Umm Al-Qura", "Egyptian", "Tehran", "Jafari", "Custom"
+            };
+            for (String name : unchanged) {
+                offsetHost.withAlgorithm(name);
+                int[] offsets = {0, 0, 3, 0, 0, 0, 0};
+                PrayerAlgorithmExtras.applyMethodOffsets(offsetHost, offsets);
+                for (int i = 0; i < offsets.length; i++) {
+                    check(offsets[i] == (i == 2 ? 3 : 0), "offset changed for " + name + " index " + i);
+                }
+            }
+
+            offsetHost.withAlgorithm(PrayerAlgorithmExtras.NAME_INDONESIA);
+            int[] indo = {0, 0, 3, 0, 0, 0, 0};
+            PrayerAlgorithmExtras.applyMethodOffsets(offsetHost, indo);
+            int[] expectIndo = {2, -2, 5, 2, 2, 2, 2};
+            for (int i = 0; i < indo.length; i++) {
+                check(indo[i] == expectIndo[i], "Indonesia offset index " + i + " got " + indo[i]);
+            }
+
+            offsetHost.withAlgorithm(PrayerAlgorithmExtras.NAME_SINGAPORE);
+            int[] sgp = {0, 0, 3, 0, 0, 0, 0};
+            PrayerAlgorithmExtras.applyMethodOffsets(offsetHost, sgp);
+            int[] expectSgp = {0, 0, 4, 0, 0, 0, 0};
+            for (int i = 0; i < sgp.length; i++) {
+                check(sgp[i] == expectSgp[i], "Singapore offset index " + i + " got " + sgp[i]);
+            }
+
+            // Null host / too-short arrays must be harmless.
+            int[] untouched = {0, 0, 3, 0, 0, 0, 0};
+            PrayerAlgorithmExtras.applyMethodOffsets(null, untouched);
+            PrayerAlgorithmExtras.applyMethodOffsets(offsetHost, null);
+            PrayerAlgorithmExtras.applyMethodOffsets(offsetHost, new int[2]);
+            check(untouched[2] == 3, "null host modified offsets");
+            System.out.println("METHOD_OFFSETS_OK");
+        }
+
         System.out.println("ALL_TESTS_PASSED");
     }
 }

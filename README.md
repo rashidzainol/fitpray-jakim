@@ -1,10 +1,10 @@
 # FITPRAY JAKIM Mod
 
-Mod tidak rasmi untuk **FITPRAY** Android (`com.lhzl.fitpray`, versi 2.1.11, versionCode 47) yang menukar waktu solat daripada pengiraan PrayTimes tempatan kepada **jadual rasmi JAKIM e-Solat**, mengikut zon lokasi pengguna.
+Mod tidak rasmi untuk **FITPRAY** Android (`com.lhzl.fitpray`, versi 2.1.11, versionCode 47) yang menambah **jadual rasmi JAKIM e-Solat** serta pilihan algoritma **Indonesia (Kemenag)** dan **Singapore (MUIS)** pada waktu solat, tanpa mengganggu pilihan algoritma sedia ada.
 
-Hanya bahagian waktu solat diubah. Nama pakej, versi, UI, ciri lain dan `AlgorithmId` asal dikekalkan.
+Hanya bahagian waktu solat dan pembaca kompas (kiblat) diubah. Nama pakej, versi, UI, ciri lain dan `AlgorithmId` asal dikekalkan.
 
-> **Nota status:** ujian JVM (semua 60 zon × 365 hari × 2 tahun, 160 bandar, carian zon, cache, kemas kini dalam talian) lulus. Ujian pada peranti fizikal dan penyegerakan jam belum dijalankan dalam persekitaran pembangunan ini — sila uji pada telefon sebelum edaran meluas.
+> **Nota status:** ujian JVM (semua 60 zon × 365 hari × 2 tahun, 160 bandar, carian zon, cache, kemas kini dalam talian, gate algoritma dan offset kaedah) lulus. Ujian pada peranti fizikal, kompas/kiblat dan penyegerakan jam belum dijalankan dalam persekitaran pembangunan ini — sila uji pada telefon sebelum edaran meluas.
 
 ---
 
@@ -28,9 +28,16 @@ Hanya bahagian waktu solat diubah. Nama pakej, versi, UI, ciri lain dan `Algorit
 - Offset waktu solat (`prayer_offset_time`) pengguna **masih dikenakan** selepas waktu JAKIM dipasang.
 - Lokasi di luar poligon Malaysia (atau di luar kotak sempadan Malaysia) tidak diubah — aplikasi terus guna tingkah laku asal.
 - Untuk titik pantai/pelabuhan yang jatuh sedikit di luar poligon (contoh Kudat), carian menggunakan toleransi **0.02° (~2.2 km)** kepada poligon terdekat. Singapura dan lokasi jauh di luar Malaysia ditolak.
+- Menambah tiga pilihan baharu dalam **Prayer time algorithm** (sebelum **Custom**, yang kekal sebagai item terakhir):
+  - **JAKIM e-Solat** — jadual rasmi JAKIM digunakan untuk koordinat dalam Malaysia.
+  - **Indonesia (Kemenag)** — Fajr 20°, Isha 18°, ihtiyat +2 minit pada Subuh, Zohor, Asar, Maghrib dan Isyak serta −2 minit pada Syuruk.
+  - **Singapore (MUIS)** — Fajr 20°, Isha 18°, tambahan +1 minit pada Zohor.
+- Pilihan algoritma sedia ada (Karachi, ISNA, MWL, Umm Al-Qura, Egyptian, Tehran, Jafari, Custom) tidak diubah. Offset waktu solat pengguna ditambah di atas offset kaedah baharu.
+- Membaiki kompas kiblat untuk peranti yang mempunyai masalah sensor (contoh Honor/MagicOS): utamakan sensor **rotation vector**, jatuh balik kepada akselerometer + magnetometer jika tiada, dan paparkan petunjuk jika sensor disekat oleh sistem.
 
 ### Perkara yang perlu diketahui
 
+- **Aktifkan JAKIM e-Solat:** waktu rasmi JAKIM hanya digunakan apabila **JAKIM e-Solat** dipilih dalam tetapan **Prayer time algorithm**. Jika pilihan lain (termasuk MWL lalai) digunakan, FITPRAY mengira waktu mengikut pilihan itu seperti biasa. Ini membolehkan semua algoritma wujud bersama tanpa saling menimpa.
 - **Tandatangan berbeza:** APK ini ditandatangani dengan kunci baharu, bukan kunci asal FITPRAY/LHZL. Nyahpasang aplikasi asal dahulu; kemas kini di tempat tidak mungkin tanpa kunci asal. Data aplikasi asal akan hilang jika tidak dibackup.
 - **Tahun di luar 2026–2027:** jika peranti offline dan tahun belum ada dalam cache, mod tidak dapat memohon waktu JAKIM dan FITPRAY akan memaparkan pengiraan asal sehingga muat turun berjaya. Muat turun berlaku di latar belakang dan UI disegarkan melalui `updatePray()`.
 - **Data e-Solat boleh berubah:** JAKIM boleh mengemas kini jadual. Jalankan `scripts/fetch_esolat.py` dan bina semula aset jika perlu.
@@ -62,13 +69,16 @@ fitpray-jakim/
 │  ├─ fetch_esolat.py            Muat turun jadual tahunan JAKIM
 │  ├─ build_assets.py            Jana aset JKG1/JKT1 secara deterministik
 │  ├─ make_testdata.py           Jana fixture ujian
-│  ├─ apply_smali_patch.py       Tampal hook PrayFragment.prayTime()
+│  ├─ apply_smali_patch.py       Tampal resource, senarai/params algoritma, hook prayTime() dan offset kaedah
 │  ├─ make_keystore.py           Cipta keystore + signing/keystore.properties
 │  ├─ verify_apk.py              Sahkan kandungan, metadata dan hash APK
 │  ├─ run_tests.py               Kompil dan jalankan ujian JVM
 │  └─ project_tools.py           Pencarian JDK/Android SDK
-├─ src/com/lhzl/fitpray/utils/
-│  └─ JakimPrayer.java           Helper utama (carian zon, bacaan aset/cache, fetch, apply)
+├─ src/com/lhzl/fitpray/
+│  ├─ utils/JakimPrayer.java     Helper utama (carian zon, bacaan aset/cache, fetch, apply)
+│  └─ function/prayer/
+│     ├─ PrayerAlgorithmExtras.java  Gate JAKIM + offset Kemenag/MUIS
+│     └─ utiles/Compass.java     Kompas kiblat (rotation vector + fallback)
 ├─ tests/                        Ujian JVM, stub Android, fixture
 ├─ signing/                      Keystore & properties (rahsia, di-.gitignore)
 ├─ tools/apktool.jar             Apktool 2.12.1 (Apache-2.0)
@@ -136,9 +146,9 @@ dist/FITPRAY_v2.1.11_JAKIM.apk.sha256
 Langkah yang dijalankan oleh `scripts/build.py`:
 
 1. `apktool d base/FITPRAY_v2.1.11.apk -o build/apk_out`
-2. `apply_smali_patch.py` memasukkan panggilan `JakimPrayer.applyFromHost(context, prayLists, this)` pada label `:cond_b` dalam `PrayFragment.prayTime()` (sebelum gelung offset).
+2. `apply_smali_patch.py` menambah 6 string/ID baharu, menyisipkan JAKIM/Indonesia/Singapore ke `PrayerAlgorithmActivity.listData()` sebelum Custom, mengajar `PrayFragment.paramsChoose()` nama baharu, memasukkan panggilan offset `PrayerAlgorithmExtras.applyMethodOffsets(...)` selepas array `tune` dibentuk, memasukkan `JakimPrayer.applyFromHost(context, prayLists, this)` pada label `:cond_b` dalam `PrayFragment.prayTime()` (sebelum gelung offset), dan membuang kelas Compass asal.
 3. Salin `assets/jakim/*.bin` yang telah disahkan hash.
-4. `javac` (Java 8 bytecode, `android.jar`) + `d8 --release --min-api 23` → `build/dexout/classes.dex` (SHA-256 deterministik: `b1981a23…f67326`).
+4. `javac` (Java 8 bytecode, `android.jar`) + `d8 --release --min-api 23` → `build/dexout/classes.dex` (mengandungi `JakimPrayer`, `PrayerAlgorithmExtras` dan `Compass`; SHA-256 semasa: `4f5f98c0…03168`).
 5. `apktool b` → buang APK belum ditandatangan → **tambah** `classes6.dex` ke dalam ZIP.
 6. `zipalign -f -p 4` → `apksigner sign` (v1, v2, v3) → `apksigner verify`.
 7. `verify_apk.py`: semak ZIP, 6 dex, 2 aset JAKIM (hash + header), `resources.arsc` tidak dimampatkan, 6 pustaka `lib/arm64-v8a/*.so` dimampatkan-tak (stored) untuk `extractNativeLibs=false`, manifest tanpa `isSplitRequired`/`requiredSplitTypes`, metadata pakej/versi dan `native-code: 'arm64-v8a'` melalui `aapt2`, dan tulis fail `.sha256`.
@@ -165,8 +175,9 @@ Nota: `apktool` menormalkan beberapa nama folder resource (contoh `-v4`, `-v21`,
 1. Backup data penting FITPRAY asal jika perlu.
 2. Nyahpasang FITPRAY asal (`com.lhzl.fitpray`).
 3. Pasang `FITPRAY_v2.1.11_JAKIM.apk` (benarkan "Install unknown apps" jika perlu).
-4. Buka aplikasi, pilih lokasi Malaysia, dan semak waktu solat berbanding [e-Solat JAKIM](https://www.e-solat.gov.my/).
-5. Uji juga: tukar lokasi ke luar Malaysia, tukar offset waktu solat, dan semak penyegerakan jam jika digunakan.
+4. Buka aplikasi, pilih lokasi Malaysia, buka tetapan **Prayer time algorithm** dan pilih **JAKIM e-Solat**, kemudian semak waktu solat berbanding [e-Solat JAKIM](https://www.e-solat.gov.my/).
+5. Untuk Indonesia atau Singapura, pilih **Indonesia (Kemenag)** atau **Singapore (MUIS)** dalam senarai yang sama; **Custom** kekal di hujung senarai.
+6. Uji juga: tukar lokasi ke luar Malaysia, tukar offset waktu solat, uji kompas kiblat (khususnya Honor/MagicOS) dan semak penyegerakan jam jika digunakan.
 
 ---
 
@@ -188,6 +199,8 @@ Liputan `TestJakim`:
 - `KUDAT_OK` — kes pantai dalam toleransi 2.2 km.
 - `CACHE_2028_OK` — bacaan cache tahun lompat 2028 (fixture sintetik).
 - `APPLY_FROM_HOST_OK` — resolusi lat/lon melalui reflection `PrayFragment` dan pemetaan ID waktu.
+- `ALGORITHM_GATE_OK` — waktu rasmi JAKIM hanya digunakan apabila algoritma JAKIM dipilih; MWL/ISNA/Karachi/Makkah/Egypt/Tehran/Jafari/Custom/Indonesia/Singapore tidak ditimpa.
+- `METHOD_OFFSETS_OK` — offset ihtiyat Kemenag (+2/−2) dan MUIS (+1 Zohor) ditambah di atas offset pengguna; kaedah lain tidak berubah.
 - `WLY01_2026_12_22 06:01 07:13 13:14 16:37 19:12 19:12 20:26 01:12` — contoh output untuk Kuala Lumpur.
 
 `TestOnline` mengesahkan `parseYear` terhadap data tempatan dan memanggil endpoint e-Solat sebenar (`PARSE_YEAR_LOCAL_OK 4392`, `LIVE_ESOLAT_DOWNLOAD_OK 4392`). Kegagalan rangkaian dilaporkan tetapi tidak menggagalkan suite.

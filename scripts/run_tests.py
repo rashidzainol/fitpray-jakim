@@ -38,7 +38,7 @@ def main(argv=None):
     out.mkdir(parents=True)
 
     sources = sorted(str(p) for p in (ROOT / "tests" / "stubs").rglob("*.java"))
-    sources += [str(ROOT / "src" / "com" / "lhzl" / "fitpray" / "utils" / "JakimPrayer.java")]
+    sources += sorted(str(p) for p in (ROOT / "src").rglob("*.java"))
     sources += [str(ROOT / "tests" / "src" / "com" / "lhzl" / "fitpray" / "utils" / "TestJakim.java")]
     sources += [str(ROOT / "tests" / "src" / "com" / "lhzl" / "fitpray" / "utils" / "TestOnline.java")]
 

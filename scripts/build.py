@@ -3,9 +3,11 @@
 
 Pipeline:
   1. apktool d  base/FITPRAY_v2.1.11.apk -> build/apk_out
-  2. patch PrayFragment.prayTime() smali to call JakimPrayer.applyFromHost
+  2. patch resources/smali: algorithm list, paramsChoose, JAKIM gate hook,
+     Kemenag/MUIS offset hook, and remove the original Compass classes
   3. copy the generated JAKIM assets into assets/jakim
-  4. javac + d8 compile JakimPrayer.java into build/dexout/classes.dex
+  4. javac + d8 compile all src/**/*.java (JakimPrayer, PrayerAlgorithmExtras,
+     Compass) into build/dexout/classes.dex
   5. apktool b -> append classes.dex as classes6.dex -> zipalign
   6. apksigner sign -> verify zip/assets/badging and apksigner verify
 
@@ -121,7 +123,9 @@ def compile_helper(java_home, android, build_dir):
             shutil.rmtree(d)
         d.mkdir(parents=True)
 
-    helper = ROOT / "src" / "com" / "lhzl" / "fitpray" / "utils" / "JakimPrayer.java"
+    sources = sorted(str(p) for p in (ROOT / "src").rglob("*.java"))
+    if not sources:
+        raise SystemExit("No Java sources found under src/")
     run(
         [
             javac,
@@ -131,8 +135,8 @@ def compile_helper(java_home, android, build_dir):
             "-Xlint:-options",
             "-bootclasspath", android["android_jar"],
             "-d", classes_dir,
-            helper,
         ]
+        + sources
     )
     class_files = sorted(classes_dir.rglob("*.class"))
     if not class_files:
