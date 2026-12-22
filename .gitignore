@@ -1,0 +1,28 @@
+# Build output
+/build/
+/dist/
+*.log
+*.idsig
+
+# APKs: only the pinned base APK is tracked
+*.apk
+!base/FITPRAY_v2.1.11.apk
+
+# Signing secrets (never commit)
+/signing/*.keystore
+/signing/*.jks
+/signing/*.p12
+/signing/*.pfx
+/signing/keystore.properties
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

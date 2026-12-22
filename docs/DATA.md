@@ -1,0 +1,150 @@
+# Format data dan provenance
+
+Dokumen ini menerangkan fail data yang dijejak dalam repo, cara aset binari dijana, dan format yang dibaca oleh `src/com/lhzl/fitpray/utils/JakimPrayer.java`.
+
+## 1. Sumber data
+
+### 1.1 Jadual waktu solat (JAKIM e-Solat)
+
+- Sumber: portal rasmi **JAKIM e-Solat**, `https://www.e-solat.gov.my/`
+- Endpoint: `POST https://www.e-solat.gov.my/index.php?r=esolatApi/takwimsolat&period=duration&zone=<ZON>` dengan badan `datestart=YYYY-01-01&dateend=YYYY-12-31`.
+- Fail disimpan: `data/esolat/<tahun>/<ZON>.json` (60 zon setiap tahun).
+- Tahun dibundel: **2026** dan **2027**, dimuat turun pada **22 Disember 2026**.
+- Setiap fail mengandungi 365 baris (`prayerTime`) dengan medan `date`, `fajr`, `syuruk`, `dhuhr`, `asr`, `maghrib`, `isha` (format `HH:MM:SS` waktu Malaysia, UTC+8).
+- Tahun 2028 belum diterbitkan oleh e-Solat (`NO_RECORD!`); runtime akan cuba memuat turunnya apabila tahun tersebut diperlukan.
+
+Medan yang digunakan oleh mod:
+
+| Indeks JKT1 | Medan e-Solat | Widget FITPRAY (id) |
+|---|---|---|
+| 0 | `fajr` | Subuh (1) |
+| 1 | `syuruk` | Syuruk (2) |
+| 2 | `dhuhr` | Zohor (3) |
+| 3 | `asr` | Asar (4) |
+| 4 | `maghrib` | Terbenam (5) dan Maghrib (6) |
+| 5 | `isha` | Isyak (7) |
+
+Tengah malam (id 0) dikira daripada `syuruk` dan `maghrib` rasmi:
+
+```text
+midnight = (((syuruk + maghrib) / 2) + 720) % 1440
+```
+
+Nota: JAKIM boleh mengubah suai jadual dari semasa ke semasa. Jalankan `scripts/fetch_esolat.py --force` dan bina semula aset untuk mendapatkan snapshot terkini.
+
+### 1.2 Poligon zon dan pemetaan
+
+- `data/geo/ss_MY-adm2-geojson-20261102.json` — sempadan daerah ADM2 Malaysia (173 bentuk) daripada **geoBoundaries** (MYS ADM2), lesen **CC BY 3.0**, diedarkan oleh [simplesolat-data](https://github.com/ragibkl/simplesolat-data) di `https://simplesolat-data.netlify.app/geojson/MY-adm2-geojson-20261102.json`.
+- `data/geo/ss_MY-adm2-mapping-20261102.json` — pemetaan `shapeName` → `{zone, state}` daripada simplesolat-data (`https://simplesolat-data.netlify.app/mappings/MY-adm2-mapping-20261102.json`), lesen MIT.
+- `data/zones.json` — senarai tertib 60 kod JAKIM (`JHR01`…`WLY02`) dengan negeri dan daerah. Tertib ini menentukan indeks zon dalam aset JKT1/JKG1 dan mesti sepadan dengan array `ZONES` dalam `JakimPrayer.java`.
+- Nota: simplesolat-data telah beralih kepada peta OSM bertarikh 2026-11-09 untuk versi terkini mereka. Repo ini menyimpan fail ADM2 bertarikh 2026-11-02 secara sengaja kerana ia telah diuji dengan semua bandar FITPRAY dan 60 zon. Untuk menukar peta, ganti fail di `data/geo/`, jana semula aset dan uji semula.
+
+### 1.3 Senarai bandar ujian
+
+- `data/my_cities.json` — disalin daripada `assets/country/city/my.json` dalam APK asas FITPRAY. Digunakan hanya untuk menjana `tests/data/cities.tsv` dan mengesahkan 160 bandar Malaysia.
+
+### 1.4 Alat pihak ketiga
+
+| Fail | Versi | Sumber | Lesen |
+|---|---|---|---|
+| `tools/apktool.jar` | 2.12.1 | https://github.com/iBotPeaches/Apktool/releases/tag/v2.12.1 | Apache-2.0 |
+| `tests/lib/json-20240303.jar` | 20240303 | Maven `org.json:json:20240303` | Public domain (JSON-java) |
+| `base/FITPRAY_v2.1.11.apk` | 2.1.11 (47) | Cermin APKPure; lihat `base/README.md` | Hak milik LHZL/FITPRAY |
+
+SHA-256 alat yang dijejak:
+
+```text
+tools/apktool.jar              66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa
+tests/lib/json-20240303.jar    3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
+base/FITPRAY_v2.1.11.apk       2c65f772afc757dc602ba588dfe4ba728f76e87080478f0906209421b29b19df
+```
+
+## 2. Format binari
+
+Semua integer adalah **little-endian**. Koordinat disimpan sebagai integer berskala `round(degree × 100000)`.
+
+### 2.1 `assets/jakim/geo_60zones.bin` — `JKG1`
+
+Dijana oleh `scripts/build_assets.py` daripada poligon ADM2. Saiz semasa: **411,224 bait** (394 poligon, 50,021 verteks, 4 lubang, 60 zon), SHA-256 `2eb88869027eccc5ba9b93a2fe252ece644dfd0dd05abbc235d13af7208489ea`.
+
+```text
+magic[4]                 "JKG1"
+int32 polygonCount
+repeat polygonCount:
+    int32 zoneIndex      0..59 (indeks dalam data/zones.json)
+    int32 minX, minY, maxX, maxY   (kotak sempadan, skala 100000)
+    int32 outerCount
+    int32 x, int32 y      × outerCount
+    int32 holeCount
+    repeat holeCount:
+        int32 holePointCount
+        int32 x, int32 y  × holePointCount
+```
+
+Carian zon dalam `JakimPrayer`:
+
+1. Titik mesti berada dalam kotak sempadan Malaysia: latitud `0.5..7.8`, longitud `99.0..120.0`.
+2. Uji point-in-polygon (ray casting) pada setiap poligon, tolak lubang.
+3. Jika tiada poligon mengandungi titik, cari segi empat sama jarak terdekat dari tepi poligon Luar; jika jarak ≤ `NEAREST_MAX_SCALED` (`2000` unit = `0.02°`, ~2.2 km), guna zon itu. Ini menangani kes pantai seperti Kudat tanpa menerima Singapura.
+
+### 2.2 `assets/jakim/times_2026_2027.bin` — `JKT1`
+
+Dijana daripada fail e-Solat 2026 dan 2027. Saiz semasa: **525,616 bait**, SHA-256 `d01131b49c8ea126f4d58be8493cd204ebe5e3be2c1c22a1e595efcce78afbe5`.
+
+```text
+magic[4]                 "JKT1"
+int32 zoneCount          = 60
+int32 yearCount          = 2
+int32 daysPerYear        = 365
+// Data disusun: tahun (2026, 2027) → zon (0..59) → hari (0..364) → 6 medan
+uint16 minutes[6]        fajr, syuruk, dhuhr, asr, maghrib, isha
+```
+
+- Saiz fail = `16 + 60 × 2 × 365 × 6 × 2 = 525,616` bait.
+- Minit ialah minit waktu tempatan Malaysia sejak 00:00 (`0..1439`).
+- `JakimPrayer.readBundled()` pada masa ini mengesahkan `zoneCount == 60`, `yearCount == 2`, `daysPerYear == 365` dan mengira `yearIndex = year - 2026`.
+
+### 2.3 Cache runtime — `JKC1`
+
+Disimpan dalam direktori fail peribadi aplikasi:
+
+```text
+<filesDir>/jakim_cache/<ZON>_<TAHUN>.bin
+```
+
+```text
+magic[4]                 "JKC1"
+int32 year
+int32 dayCount           365 atau 366 (tahun lompat)
+uint16 minutes[6]        × dayCount
+```
+
+- Saiz = `12 + dayCount × 12` bait.
+- Dijana oleh `JakimPrayer.parseYear()` daripada respons e-Solat dan ditulis secara atomik (fail sementara + rename).
+- Tahun 2028 (lompat) diuji dengan fixture sintetik `tests/data/files/jakim_cache/WLY01_2028.bin`.
+
+## 3. Aliran runtime
+
+```text
+PrayFragment.prayTime()
+   └─ (selepas bendera shock, sebelum offset) JakimPrayer.applyFromHost(context, prayLists, this)
+        ├─ baca lat/lon melalui reflection (selectLat/selectLon, locationLat/locationLon, location, mActivity)
+        ├─ findZone() → kod zon JAKIM (atau null jika luar Malaysia)
+        ├─ getTimes():
+        │    ├─ tahun 2026/2027 → readBundled() (aset JKT1)
+        │    ├─ tahun lain → readCache() (JKC1)
+        │    └─ tiada cache → requestFetch() (async HTTPS e-Solat; simpan JKC1; refreshHost via updatePray)
+        ├─ tulis waktu ke PrayTimeBean mengikut id (0..7)
+        └─ pulangkan true/false
+   └─ gelung offset pengguna (tidak diubah)
+   └─ bina worshipBeans seperti asal
+```
+
+- Kegagalan rangkaian dicuba semula selepas 10 minit (`RETRY_DELAY_MS`), dan hanya satu muat turun bagi setiap zon+tahun pada satu masa (`FETCHING`).
+- Jika `applyFromHost()` mengembalikan `false`, senarai asal FITPRAY tidak diubah.
+
+## 4. Kebolehulangan
+
+- `scripts/build_assets.py` deterministik: output GeoJSON/JSON yang sama menghasilkan aset dengan SHA-256 yang sama (disemak dalam CI).
+- Kompilasi `JakimPrayer.java` dengan `javac -source 8 -target 8` (bootclasspath `android.jar` API 36) + `d8 --release --min-api 23` menghasilkan `classes.dex` dengan SHA-256 `b1981a23cebca29d0258ec6e39379a71fc3739a5779c7358256cdac4b9f67326` (19,964 bait).
+- APK akhir **tidak** mempunyai hash yang sama antara binaan kerana tandatangan dan metadata ZIP; kerana itu `scripts/verify_apk.py` mengesahkan kandungan (aset, dex, resources, metadata) dan bukan keseluruhan hash APK.
