@@ -431,6 +431,41 @@ def patch_towards_compass(decoded_dir):
         text = text[: m.start()] + new_block + text[m.end() :]
         changed = True
 
+    # Avoid creating a second Compass (and leaking its sensor registration)
+    # when setupCompass() is called again by the async location callback after
+    # onStart() has already created the first one.
+    mm = re.search(r"(?m)^\.method private setupCompass\(\)V\r?\n.*?^\.end method", text, re.S)
+    if not mm:
+        raise RuntimeError("setupCompass() not found after start hook")
+    sblock = mm.group(0)
+    if ":cond_compass_need_create" not in sblock:
+        g = re.search(r"(?m)^([ \t]*:goto_0[ \t]*\r?\n)", sblock)
+        if not g:
+            raise RuntimeError("setupCompass() :goto_0 anchor not found")
+        fpos = sblock.find(
+            "    invoke-virtual {p0}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->fetch_GPS()V",
+            g.end(),
+        )
+        if fpos < 0:
+            raise RuntimeError("setupCompass() fetch_GPS() anchor not found for guard")
+        guard = newline.join([
+            "    iget-object v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->compass:Lcom/lhzl/fitpray/function/prayer/utiles/Compass;",
+            "",
+            "    if-eqz v0, :cond_compass_need_create",
+            "",
+            "    goto :cond_compass_ready",
+            "",
+            "    :cond_compass_need_create",
+            "",
+        ]) + newline
+        ready = newline.join([
+            "    :cond_compass_ready",
+            "",
+        ]) + newline
+        sblock = sblock[: g.end()] + guard + sblock[g.end() : fpos] + ready + sblock[fpos:]
+        text = text[: mm.start()] + sblock + text[mm.end() :]
+        changed = True
+
     # setupCompass() is normally only reached from a GPS/geocoder callback or
     # an EventBus location update. When that callback does not fire (offline
     # geocoder, no fresh GPS fix) the Compass object was never created at all,
@@ -470,6 +505,170 @@ def patch_towards_compass(decoded_dir):
     return changed
 
 
+def patch_towards_qibla(decoded_dir):
+    """Fix the Qibla bearing and arrow rotation in TowardsFragment.
+
+    1. fetch_GPS() only used the stored coordinates when one of lat/lon was
+       non-zero, then fell to the GPS Location field. When no GPS fix existed it
+       computed the bearing from (0, 0), which is ~58.5 degrees for the Kaaba
+       and pointed the Qibla arrow to the wrong direction. Prefer
+       locationLat/locationLng, then customCityBean, then the GPS Location.
+       Skip saving anything when no valid coordinates exist yet.
+    2. setLocationUpdate() sets locationLat/locationLng but did not always
+       reach setupCompass() (the geocoder callback can return early), so the
+       old wrong bearing stayed cached in SharedPreferences. Recompute there.
+    3. adjustArrowQiblat() animated the qibla arrow to -azimuth (magnetic
+       north) instead of kiblat - azimuth. Add the missing kiblat term so the
+       arrow points at the Kaaba.
+    """
+    path = find_smali(decoded_dir, TOWARDS_SUFFIX)
+    text, had_bom, newline = read_text_file(path)
+    changed = False
+
+    fm = re.search(r"(?m)^\.method public fetch_GPS\(\)V\r?\n.*?^\.end method", text, re.S)
+    if not fm:
+        raise RuntimeError("fetch_GPS() not found in " + str(path))
+    fblock = fm.group(0)
+    if ":cond_fetch_try_city" not in fblock:
+        start = fblock.find("    .line 443")
+        end = fblock.find("    :goto_0", start)
+        if start < 0 or end < 0 or end <= start:
+            raise RuntimeError("fetch_GPS() coordinate block anchor not found")
+        old = fblock[start:end]
+        for marker in ["locationLat", "locationLng"]:
+            if marker not in old:
+                raise RuntimeError("Unexpected fetch_GPS() coordinate block layout")
+        new_lines = [
+            "    .line 443",
+            "    iget-wide v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->locationLat:D",
+            "",
+            "    iget-wide v2, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->locationLng:D",
+            "",
+            "    const-wide/16 v4, 0x0",
+            "",
+            "    cmpl-double v6, v0, v4",
+            "",
+            "    if-eqz v6, :cond_fetch_try_city",
+            "",
+            "    cmpl-double v6, v2, v4",
+            "",
+            "    if-eqz v6, :cond_fetch_try_city",
+            "",
+            "    goto :cond_fetch_coords_ok",
+            "",
+            "    :cond_fetch_try_city",
+            "    iget-object v6, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->customCityBean:Lcom/lhzl/fitpray/function/prayer/bean/CustomCityBean;",
+            "",
+            "    if-eqz v6, :cond_fetch_try_location",
+            "",
+            "    invoke-virtual {v6}, Lcom/lhzl/fitpray/function/prayer/bean/CustomCityBean;->getLat()D",
+            "",
+            "    move-result-wide v0",
+            "",
+            "    invoke-virtual {v6}, Lcom/lhzl/fitpray/function/prayer/bean/CustomCityBean;->getLon()D",
+            "",
+            "    move-result-wide v2",
+            "",
+            "    cmpl-double v8, v0, v4",
+            "",
+            "    if-eqz v8, :cond_fetch_try_location",
+            "",
+            "    cmpl-double v8, v2, v4",
+            "",
+            "    if-eqz v8, :cond_fetch_try_location",
+            "",
+            "    goto :cond_fetch_coords_ok",
+            "",
+            "    :cond_fetch_try_location",
+            "    iget-object v6, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->location:Landroid/location/Location;",
+            "",
+            "    if-eqz v6, :cond_fetch_no_coords",
+            "",
+            "    invoke-virtual {v6}, Landroid/location/Location;->getLatitude()D",
+            "",
+            "    move-result-wide v0",
+            "",
+            "    iget-object v6, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->location:Landroid/location/Location;",
+            "",
+            "    invoke-virtual {v6}, Landroid/location/Location;->getLongitude()D",
+            "",
+            "    move-result-wide v2",
+            "",
+            "    cmpl-double v8, v0, v4",
+            "",
+            "    if-eqz v8, :cond_fetch_no_coords",
+            "",
+            "    cmpl-double v8, v2, v4",
+            "",
+            "    if-eqz v8, :cond_fetch_no_coords",
+            "",
+            "    goto :cond_fetch_coords_ok",
+            "",
+            "    :cond_fetch_no_coords",
+            "    return-void",
+            "",
+            "    :cond_fetch_coords_ok",
+            "",
+            "",
+        ]
+        fblock = fblock[:start] + newline.join(new_lines) + fblock[end:]
+        text = text[: fm.start()] + fblock + text[fm.end() :]
+        changed = True
+
+    lm = re.search(r"(?m)^\.method public setLocationUpdate\(Lcom/lhzl/fitpray/event/LocationEvent;\)V\r?\n.*?^\.end method", text, re.S)
+    if not lm:
+        raise RuntimeError("setLocationUpdate() not found in " + str(path))
+    lblock = lm.group(0)
+    if ":cond_loc_compass_ready" not in lblock:
+        anchor = re.search(
+            r"([ \t]*iput-wide v4, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->locationLng:D[ \t]*\r?\n)",
+            lblock,
+        )
+        if not anchor:
+            raise RuntimeError("setLocationUpdate() locationLng anchor not found")
+        if ".locals 10" not in lblock:
+            raise RuntimeError("Unexpected setLocationUpdate() register frame (expected .locals 10)")
+        recalc = newline.join([
+            "",
+            "    invoke-virtual {p0}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->fetch_GPS()V",
+            "",
+            "    iget-object v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->compass:Lcom/lhzl/fitpray/function/prayer/utiles/Compass;",
+            "",
+            "    if-nez v0, :cond_loc_compass_ready",
+            "",
+            "    invoke-direct {p0}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->setupCompass()V",
+            "",
+            "    :cond_loc_compass_ready",
+            "",
+        ]) + newline
+        lblock = lblock[: anchor.end(1)] + recalc + lblock[anchor.end(1) :]
+        text = text[: lm.start()] + lblock + text[lm.end() :]
+        changed = True
+
+    am = re.search(r"(?m)^\.method public adjustArrowQiblat\(F\)V\r?\n.*?^\.end method", text, re.S)
+    if not am:
+        raise RuntimeError("adjustArrowQiblat() not found in " + str(path))
+    ablock = am.group(0)
+    if "add-float v3, v3, v0" not in ablock:
+        old_line = "    neg-float v3, p1"
+        if ablock.count(old_line) != 1:
+            raise RuntimeError("adjustArrowQiblat() target rotation anchor not found uniquely")
+        ablock = ablock.replace(
+            old_line,
+            old_line + newline + newline + "    add-float v3, v3, v0",
+            1,
+        )
+        text = text[: am.start()] + ablock + text[am.end() :]
+        changed = True
+
+    if changed:
+        write_text_file(path, text, had_bom)
+        print("SMALI_PATCH: fixed Qibla bearing coordinates and arrow rotation")
+    else:
+        print("SMALI_PATCH: Qibla bearing/arrow already fixed")
+    return changed
+
+
 def patch_decoded(decoded_dir, allow_other_version=False):
     decoded_dir = Path(decoded_dir)
     remove_replaced_compass(decoded_dir)
@@ -490,6 +689,7 @@ def patch_decoded(decoded_dir, allow_other_version=False):
     patch_algorithm_list(decoded_dir)
     patch_params_choose(decoded_dir)
     patch_towards_compass(decoded_dir)
+    patch_towards_qibla(decoded_dir)
     return patch_pray_fragment(decoded_dir, version_ok)
 
 

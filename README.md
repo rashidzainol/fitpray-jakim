@@ -34,6 +34,7 @@ Hanya bahagian waktu solat dan pembaca kompas (kiblat) diubah. Nama pakej, versi
   - **Singapore (MUIS)** — Fajr 20°, Isha 18°, tambahan +1 minit pada Zohor.
 - Pilihan algoritma sedia ada (Karachi, ISNA, MWL, Umm Al-Qura, Egyptian, Tehran, Jafari, Custom) tidak diubah. Offset waktu solat pengguna ditambah di atas offset kaedah baharu.
 - Membaiki kompas kiblat untuk peranti yang mempunyai masalah sensor (contoh Honor/MagicOS): utamakan sensor **rotation vector**, jatuh balik kepada akselerometer + magnetometer jika tiada, pastikan `Compass` dicipta dan dimulakan dalam `TowardsFragment.onStart()` walaupun callback GPS/geocoder tidak berlaku, dan paparkan petunjuk jika sensor disekat oleh sistem.
+- Membaiki arah kiblat: bearing dikira daripada koordinat bandar tersimpan (`locationLat`/`locationLng` atau `custom_city`, bukan `(0, 0)` yang memberi ~58.5°), dikira semula apabila `LocationEvent` tiba, dan anak panah diputar ke `kiblat - azimuth` (bukan `-azimuth`).
 
 ### Perkara yang perlu diketahui
 
