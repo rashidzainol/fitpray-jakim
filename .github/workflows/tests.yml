@@ -19,10 +19,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android platform 36
-        run: sdkmanager "platforms;android-36"
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMGR" ]; then
+              SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
+            fi
+            yes | "$SDKMGR" "platforms;android-36" > /dev/null
+          fi
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
 
       - name: Verify generated assets are deterministic
         run: |
