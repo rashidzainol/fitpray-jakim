@@ -24,6 +24,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 PRAY_FRAGMENT_SUFFIX = "com/lhzl/fitpray/function/prayer/fragment/PrayFragment.smali"
 ALGORITHM_ACTIVITY_SUFFIX = "com/lhzl/fitpray/function/prayer/PrayerAlgorithmActivity.smali"
+TOWARDS_SUFFIX = "com/lhzl/fitpray/function/prayer/fragment/TowardsFragment.smali"
 REPLACED_COMPASS_GLOB = "smali*/com/lhzl/fitpray/function/prayer/utiles/Compass*.smali"
 EXPECTED_VERSION_NAME = "2.1.11"
 EXPECTED_VERSION_CODE = "47"
@@ -232,9 +233,9 @@ def _params_extra_block(newline: str, label: str, next_label: str, res_id: str) 
         "",
         "    invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z",
         "",
-        "    move-result p1",
+        "    move-result v0",
         "",
-        "    if-eqz p1, :%s" % next_label,
+        "    if-eqz v0, :%s" % next_label,
         "",
         "    const/4 p1, 0x7",
         "",
@@ -253,6 +254,13 @@ def _params_extra_block(newline: str, label: str, next_label: str, res_id: str) 
     return newline.join(lines)
 
 
+def _validate_params_choose(text: str):
+    if len(re.findall(r"(?m)^\.method private paramsChoose\(Ljava/lang/String;\)I[ \t]*\r?$", text)) != 1:
+        raise RuntimeError("paramsChoose() is missing or duplicated")
+    if re.search(r"move-result p1\s*if-eqz p1, (?:cond_extras_|cond_6)", text):
+        raise RuntimeError("paramsChoose() has a String/boolean register type conflict")
+
+
 def patch_params_choose(decoded_dir: Path):
     path = find_smali(decoded_dir, PRAY_FRAGMENT_SUFFIX)
     text, had_bom, newline = read_text_file(path)
@@ -261,7 +269,24 @@ def patch_params_choose(decoded_dir: Path):
         raise RuntimeError("paramsChoose(String) not found in " + str(path))
     block = m.group(0)
     if "0x7f130651" in block:
-        print("SMALI_PATCH: paramsChoose() already knows the new algorithms")
+        # Earlier builds overwrote the String parameter register p1 with the
+        # boolean result of equals(), then reused p1 as a String in the next
+        # comparison. The verifier rejects that (VerifyError / force close).
+        # Rewrite those results to scratch register v0 so p1 stays a String.
+        fixed, fix_count = re.subn(
+            r"move-result p1(\s*)if-eqz p1, (:(?:cond_extras_\d+|cond_6))",
+            r"move-result v0\1if-eqz v0, \2",
+            block,
+        )
+        if re.search(r"move-result p1\s*if-eqz p1, (?:cond_extras_|cond_6)", fixed):
+            raise RuntimeError("paramsChoose() still has a String/boolean register conflict")
+        if fix_count:
+            text = text[: m.start()] + fixed + text[m.end() :]
+            _validate_params_choose(text)
+            write_text_file(path, text, had_bom)
+            print("SMALI_PATCH: repaired paramsChoose() register type conflict (%d branches)" % fix_count)
+        else:
+            print("SMALI_PATCH: paramsChoose() already knows the new algorithms")
         return
     c5 = re.search(r"(?m)^[ \t]*:cond_5[ \t]*\r?\n", block)
     c6 = re.search(r"(?m)^[ \t]*:cond_6[ \t]*\r?\n", block)
@@ -271,6 +296,13 @@ def patch_params_choose(decoded_dir: Path):
     if ":cond_6" not in jafari or "0x7f1301d6" not in jafari:
         raise RuntimeError("Unexpected paramsChoose() Jafari block layout")
     jafari = jafari.replace(":cond_6", ":cond_extras_1", 1)
+    jafari, jafari_fixed = re.subn(
+        r"move-result p1(\s*)if-eqz p1, (:cond_extras_1)",
+        r"move-result v0\1if-eqz v0, \2",
+        jafari,
+    )
+    if jafari_fixed != 1:
+        raise RuntimeError("Unexpected paramsChoose() Jafari comparison layout")
     extras = ""
     ids = [entry[2] for entry in NEW_STRINGS[:3]]
     for idx, res_id in enumerate(ids, start=1):
@@ -278,6 +310,7 @@ def patch_params_choose(decoded_dir: Path):
         extras += _params_extra_block(newline, "cond_extras_%d" % idx, next_label, res_id)
     new_block = block[: c5.start()] + jafari + extras + block[c6.start() :]
     text = text[: m.start()] + new_block + text[m.end() :]
+    _validate_params_choose(text)
     write_text_file(path, text, had_bom)
     print("SMALI_PATCH: paramsChoose() now maps JAKIM/Indonesia/Singapore to custom angles")
 
@@ -357,6 +390,86 @@ def patch_pray_fragment(decoded_dir: Path, version_ok: bool):
     return changed
 
 
+def patch_towards_compass(decoded_dir):
+    """Start the replacement Compass once setupCompass() has created it.
+
+    TowardsFragment only calls Compass.start() from onStart()/onResume(). If
+    setupCompass() runs after those callbacks (when the async location/GPS
+    result arrives), the compass was constructed but never registered, so the
+    needle stayed static. Start it right after creation as well; Compass.start()
+    is idempotent via its `started` flag.
+    """
+    path = find_smali(decoded_dir, TOWARDS_SUFFIX)
+    text, had_bom, newline = read_text_file(path)
+    m = re.search(r"(?m)^\.method private setupCompass\(\)V\r?\n.*?^\.end method", text, re.S)
+    if not m:
+        raise RuntimeError("setupCompass() not found in " + str(path))
+    block = m.group(0)
+    changed = False
+    if "Compass;->start(Landroid/content/Context;)V" not in block:
+        anchor = re.search(
+            r"([ \t]*invoke-virtual \{p0\}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->fetch_GPS\(\)V[ \t]*\r?\n)",
+            block,
+        )
+        if not anchor:
+            raise RuntimeError("setupCompass() fetch_GPS() anchor not found")
+        if ".locals 3" not in block:
+            raise RuntimeError("Unexpected setupCompass() register frame (expected .locals 3)")
+        lines = [
+            "    iget-object v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->compass:Lcom/lhzl/fitpray/function/prayer/utiles/Compass;",
+            "",
+            "    invoke-virtual {p0}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->getActivity()Landroidx/fragment/app/FragmentActivity;",
+            "",
+            "    move-result-object v1",
+            "",
+            "    invoke-virtual {v0, v1}, Lcom/lhzl/fitpray/function/prayer/utiles/Compass;->start(Landroid/content/Context;)V",
+            "",
+            "",
+        ]
+        inserted = newline.join(lines)
+        new_block = block[: anchor.end(1)] + inserted + block[anchor.end(1) :]
+        text = text[: m.start()] + new_block + text[m.end() :]
+        changed = True
+
+    # setupCompass() is normally only reached from a GPS/geocoder callback or
+    # an EventBus location update. When that callback does not fire (offline
+    # geocoder, no fresh GPS fix) the Compass object was never created at all,
+    # so onStart()/onResume() saw compass == null and did nothing. Create it
+    # lazily in onStart() if it is still null; views are already initialised by
+    # BaseFragment.onCreateView() -> init() before onStart().
+    om = re.search(r"(?m)^\.method public onStart\(\)V\r?\n.*?^\.end method", text, re.S)
+    if not om:
+        raise RuntimeError("onStart() not found in " + str(path))
+    oblock = om.group(0)
+    if "->setupCompass()V" not in oblock:
+        if ".locals 2" not in oblock:
+            raise RuntimeError("Unexpected onStart() register frame (expected .locals 2)")
+        compass_get = "    iget-object v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->compass:Lcom/lhzl/fitpray/function/prayer/utiles/Compass;"
+        cpos = oblock.find(compass_get)
+        if cpos < 0:
+            raise RuntimeError("compass field access not found in onStart()")
+        ensure = newline.join([
+            "    iget-object v0, p0, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->compass:Lcom/lhzl/fitpray/function/prayer/utiles/Compass;",
+            "",
+            "    if-nez v0, :cond_compass_ready",
+            "",
+            "    invoke-direct {p0}, Lcom/lhzl/fitpray/function/prayer/fragment/TowardsFragment;->setupCompass()V",
+            "",
+            "    :cond_compass_ready",
+            "",
+        ]) + newline
+        oblock = oblock[:cpos] + ensure + oblock[cpos:]
+        text = text[: om.start()] + oblock + text[om.end() :]
+        changed = True
+
+    if changed:
+        write_text_file(path, text, had_bom)
+        print("SMALI_PATCH: ensure/start Compass in TowardsFragment onStart()/setupCompass()")
+    else:
+        print("SMALI_PATCH: TowardsFragment compass hooks already present")
+    return changed
+
+
 def patch_decoded(decoded_dir, allow_other_version=False):
     decoded_dir = Path(decoded_dir)
     remove_replaced_compass(decoded_dir)
@@ -376,6 +489,7 @@ def patch_decoded(decoded_dir, allow_other_version=False):
     patch_resources(decoded_dir)
     patch_algorithm_list(decoded_dir)
     patch_params_choose(decoded_dir)
+    patch_towards_compass(decoded_dir)
     return patch_pray_fragment(decoded_dir, version_ok)
 
 

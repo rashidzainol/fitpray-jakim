@@ -33,7 +33,7 @@ Hanya bahagian waktu solat dan pembaca kompas (kiblat) diubah. Nama pakej, versi
   - **Indonesia (Kemenag)** — Fajr 20°, Isha 18°, ihtiyat +2 minit pada Subuh, Zohor, Asar, Maghrib dan Isyak serta −2 minit pada Syuruk.
   - **Singapore (MUIS)** — Fajr 20°, Isha 18°, tambahan +1 minit pada Zohor.
 - Pilihan algoritma sedia ada (Karachi, ISNA, MWL, Umm Al-Qura, Egyptian, Tehran, Jafari, Custom) tidak diubah. Offset waktu solat pengguna ditambah di atas offset kaedah baharu.
-- Membaiki kompas kiblat untuk peranti yang mempunyai masalah sensor (contoh Honor/MagicOS): utamakan sensor **rotation vector**, jatuh balik kepada akselerometer + magnetometer jika tiada, dan paparkan petunjuk jika sensor disekat oleh sistem.
+- Membaiki kompas kiblat untuk peranti yang mempunyai masalah sensor (contoh Honor/MagicOS): utamakan sensor **rotation vector**, jatuh balik kepada akselerometer + magnetometer jika tiada, pastikan `Compass` dicipta dan dimulakan dalam `TowardsFragment.onStart()` walaupun callback GPS/geocoder tidak berlaku, dan paparkan petunjuk jika sensor disekat oleh sistem.
 
 ### Perkara yang perlu diketahui
 
