@@ -49,14 +49,16 @@ Nota: JAKIM boleh mengubah suai jadual dari semasa ke semasa. Jalankan `scripts/
 |---|---|---|---|
 | `tools/apktool.jar` | 2.12.1 | https://github.com/iBotPeaches/Apktool/releases/tag/v2.12.1 | Apache-2.0 |
 | `tests/lib/json-20240303.jar` | 20240303 | Maven `org.json:json:20240303` | Public domain (JSON-java) |
-| `base/FITPRAY_v2.1.11.apk` | 2.1.11 (47) | Cermin APKPure; lihat `base/README.md` | Hak milik LHZL/FITPRAY |
+| `base/FITPRAY_v2.1.11.apk` | 2.1.11 (47) | XAPK APKPure, digabungkan (universal) dengan APKEditor 1.4.9; lihat `base/README.md` | Hak milik LHZL/FITPRAY |
 
-SHA-256 alat yang dijejak:
+APKEditor 1.4.9 (`https://github.com/REAndroid/APKEditor/releases/tag/V1.4.9`, Apache-2.0, SHA-256 `a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67`) hanya digunakan untuk menghasilkan APK asas universal daripada split XAPK dan tidak dijejak dalam repo.
+
+SHA-256 fail yang dijejak:
 
 ```text
 tools/apktool.jar              66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa
 tests/lib/json-20240303.jar    3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
-base/FITPRAY_v2.1.11.apk       2c65f772afc757dc602ba588dfe4ba728f76e87080478f0906209421b29b19df
+base/FITPRAY_v2.1.11.apk       81b25adfb4a4062ac44d9d420fa17a8cae43324556953e96eaf0ee92bace5f49
 ```
 
 ## 2. Format binari

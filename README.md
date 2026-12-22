@@ -36,7 +36,8 @@ Hanya bahagian waktu solat diubah. Nama pakej, versi, UI, ciri lain dan `Algorit
 - **Data e-Solat boleh berubah:** JAKIM boleh mengemas kini jadual. Jalankan `scripts/fetch_esolat.py` dan bina semula aset jika perlu.
 - **Kod zon:** mod kekal dengan 60 kod zon JAKIM sedia ada. Jika JAKIM memperkenalkan kod/zon baharu pada masa depan, peta dan senarai zon perlu dikemas kini.
 - **Bukan rasmi:** projek ini tidak bergabung dengan FITPRAY, LHZL atau JAKIM.
-- **APK asas:** `base/FITPRAY_v2.1.11.apk` ialah salinan APK v2.1.11 (47) daripada cermin APKPure. Jika anda mempunyai APK asal sendiri, ganti fail ini (lihat `base/README.md`) dan bina semula.
+- **APK standalone:** `base/FITPRAY_v2.1.11.apk` ialah APK universal v2.1.11 (47) yang digabungkan daripada XAPK APKPure (APK asas + semua split konfigurasi) menggunakan APKEditor 1.4.9, supaya boleh dipasang terus tanpa split. Butiran dan langkah gabungan: `base/README.md`. Jika anda mempunyai APK asal sendiri, ganti fail ini dan bina semula.
+- **Seni bina:** APK mengandungi pustaka asli `arm64-v8a` sahaja (mengikut split yang tersedia dalam XAPK); peranti 32-bit `armeabi-v7a` tidak disokong oleh binaan ini.
 
 ---
 
@@ -48,8 +49,8 @@ fitpray-jakim/
 │  ├─ geo_60zones.bin            Poligon 60 zon JAKIM (JKG1)
 │  └─ times_2026_2027.bin        Waktu rasmi 60 zon × 2 tahun × 365 hari (JKT1)
 ├─ base/
-│  ├─ FITPRAY_v2.1.11.apk        APK asas untuk ditampal
-│  └─ README.md                  Butiran APK asas dan cara ganti
+│  ├─ FITPRAY_v2.1.11.apk        APK universal standalone untuk ditampal (arm64-v8a)
+│  └─ README.md                  Butiran APK asas, split XAPK dan cara ganti
 ├─ data/
 │  ├─ esolat/2026, 2027/         Respons mentah e-Solat (60 fail setiap tahun)
 │  ├─ geo/                       Poligon ADM2 + pemetaan daerah → zon JAKIM
@@ -140,7 +141,7 @@ Langkah yang dijalankan oleh `scripts/build.py`:
 4. `javac` (Java 8 bytecode, `android.jar`) + `d8 --release --min-api 23` → `build/dexout/classes.dex` (SHA-256 deterministik: `b1981a23…f67326`).
 5. `apktool b` → buang APK belum ditandatangan → **tambah** `classes6.dex` ke dalam ZIP.
 6. `zipalign -f -p 4` → `apksigner sign` (v1, v2, v3) → `apksigner verify`.
-7. `verify_apk.py`: semak ZIP, 6 dex, 2 aset JAKIM (hash + header), `resources.arsc` tidak dimampatkan, metadata pakej/versi melalui `aapt2 dump badging`, dan tulis fail `.sha256`.
+7. `verify_apk.py`: semak ZIP, 6 dex, 2 aset JAKIM (hash + header), `resources.arsc` tidak dimampatkan, 6 pustaka `lib/arm64-v8a/*.so` dimampatkan-tak (stored) untuk `extractNativeLibs=false`, manifest tanpa `isSplitRequired`/`requiredSplitTypes`, metadata pakej/versi dan `native-code: 'arm64-v8a'` melalui `aapt2`, dan tulis fail `.sha256`.
 
 Pilihan berguna:
 

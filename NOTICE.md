@@ -4,7 +4,7 @@ Lesen MIT dalam `LICENSE` hanya terpakai kepada kod, skrip dan dokumentasi asli 
 
 Fail berikut ialah karya pihak ketiga dan **tidak** dilesenkan di bawah MIT projek ini:
 
-- `base/FITPRAY_v2.1.11.apk` — hak milik LHZL / FITPRAY. Disertakan hanya sebagai input tampalan untuk kegunaan peribadi.
+- `base/FITPRAY_v2.1.11.apk` — hak milik LHZL / FITPRAY. APK universal standalone yang digabungkan daripada APK asas dan split konfigurasi XAPK APKPure menggunakan APKEditor 1.4.9 (REAndroid, Apache-2.0); disertakan hanya sebagai input tampalan untuk kegunaan peribadi.
 - `data/esolat/` — data jadual waktu solat daripada JAKIM e-Solat. Hak milik JAKIM; rujuk terma portal e-Solat untuk sebarang edaran semula.
 - `data/geo/ss_MY-adm2-geojson-20261102.json` — sempadan ADM2 geoBoundaries (MYS), lesen CC BY 3.0 (https://www.geoboundaries.org). Diedarkan oleh simplesolat-data.
 - `data/geo/ss_MY-adm2-mapping-20261102.json` — pemetaan zon daripada [ragibkl/simplesolat-data](https://github.com/ragibkl/simplesolat-data), lesen MIT.
